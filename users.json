@@ -1,0 +1,56 @@
+[
+  {
+    "id": 1,
+    "name": "Aarav",
+    "interests": [
+      "music",
+      "cricket"
+    ],
+    "banned": false
+  },
+  {
+    "id": 2,
+    "name": "Diya",
+    "interests": [
+      "movies",
+      "music"
+    ],
+    "banned": false
+  },
+  {
+    "id": 3,
+    "name": "Kabir",
+    "interests": [
+      "coding"
+    ],
+    "banned": false
+  },
+  {
+    "id": 4,
+    "name": "Aaryan",
+    "interests": [],
+    "banned": false
+  },
+  {
+    "id": 5,
+    "name": "Atharva",
+    "interests": [],
+    "banned": false
+  },
+  {
+    "id": 6,
+    "name": "Ishit",
+    "interests": [],
+    "banned": false
+  },
+  {
+    "id": 7,
+    "name": "atharvaaaaaa",
+    "email": "hello@gmail.com",
+    "password": "9bb6255f8d9408f5e6fb9c38c20fe9cf$c7a5ab211f8e785bf9de769491d73572a0f45b0dec3e13483612992dda521863",
+    "interests": [
+      "cricket"
+    ],
+    "banned": false
+  }
+]

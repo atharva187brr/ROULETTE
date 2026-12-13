@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roulette moderator</title>
+<style>
+  body{margin:0;background:#0f1115;color:#eceef2;font:15px system-ui,sans-serif;padding:16px}
+  main{max-width:900px;margin:auto}
+  h1,h2{margin:14px 0 8px}
+  .wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;background:#1a1d24}
+  th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #2a2f3a}
+  button{background:#6c5ce7;color:#fff;border:0;border-radius:6px;padding:6px 12px;margin-right:6px;cursor:pointer}
+  button.danger{background:#d63031}
+  button.grey{background:#2a2f3a}
+  .banned{color:#ff7675;font-weight:600}
+  #msg{color:#ffeaa7;min-height:1.2em}
+  pre{background:#1a1d24;padding:10px;border-radius:8px;overflow-x:auto}
+</style>
+</head>
+<body>
+<main>
+  <h1>🛡️ Moderator panel</h1>
+  <div id="msg"></div>
+  <h2>Users</h2>
+  <div class="wrap"><table id="users"></table></div>
+  <h2>Open reports</h2>
+  <div class="wrap"><table id="reports"></table></div>
+  <h2>Stats</h2>
+  <pre id="stats"></pre>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const HEADERS = { "X-Role": "moderator", "Content-Type": "application/json" };
+
+async function api(path, method = "GET", body) {
+  const r = await fetch(path, { method, headers: HEADERS, body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) {
+    let detail = "";
+    try { detail = (await r.json()).detail; } catch {}
+    $("msg").textContent = `Error ${r.status}: ${detail}`;
+    return null;
+  }
+  $("msg").textContent = "";
+  return r.status === 204 ? true : r.json();
+}
+
+function row(table, cells, head) {
+  const tr = document.createElement("tr");
+  for (const c of cells) {
+    const td = document.createElement(head ? "th" : "td");
+    if (c instanceof Node) td.appendChild(c); else td.textContent = c;   // textContent: names are user input
+    tr.appendChild(td);
+  }
+  table.appendChild(tr);
+}
+
+function btn(label, cls, action) {
+  const b = document.createElement("button");
+  b.textContent = label; b.className = cls;
+  b.onclick = async () => { await action(); load(); };
+  return b;
+}
+
+function group(...buttons) {
+  const s = document.createElement("span");
+  buttons.forEach(b => s.appendChild(b));
+  return s;
+}
+
+async function load() {
+  const users = await api("/users");
+  const reps = await api("/reports?status=open");
+  const stats = await api("/stats");
+
+  if (users) {
+    const t = $("users"); t.innerHTML = "";
+    row(t, ["ID", "Name", "Interests", "Reports", "Status", "Action"], true);
+    users.forEach(u => row(t, [
+      u.id, u.name, u.interests.join(", "), u.report_count, u.banned ? "BANNED" : "ok",
+      u.banned
+        ? btn("Unban", "grey", () => api(`/users/${u.id}/unban`, "POST"))
+        : btn("Ban", "danger", () => api(`/users/${u.id}/ban`, "POST"))
+    ]));
+  }
+  if (reps) {
+    const t = $("reports"); t.innerHTML = "";
+    row(t, ["ID", "Session", "Reporter", "Reported", "Reason", "Action"], true);
+    reps.forEach(r => row(t, [
+      r.id, r.session_id, r.reporter_id, r.reported_id, r.reason,
+      group(
+        btn("Reviewed", "", () => api(`/reports/${r.id}`, "PATCH", { status: "reviewed" })),
+        btn("Dismiss", "grey", () => api(`/reports/${r.id}`, "PATCH", { status: "dismissed" }))
+      )
+    ]));
+  }
+  if (stats) $("stats").textContent = JSON.stringify(stats, null, 2);
+}
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

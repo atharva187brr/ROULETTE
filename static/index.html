@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Roulette</title>
+<style>
+  :root{--bg:#0f1115;--card:#1a1d24;--fg:#eceef2;--mut:#8b91a0;--acc:#6c5ce7}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;display:flex;justify-content:center}
+  main{width:100%;max-width:900px;padding:16px}
+  h1{margin:0 0 12px;font-size:22px}
+  button{background:var(--acc);color:#fff;border:0;border-radius:8px;padding:10px 18px;font-size:15px;cursor:pointer}
+  button.secondary{background:#2a2f3a}
+  button:disabled{opacity:.4;cursor:not-allowed}
+  #gate{background:var(--card);padding:20px;border-radius:12px;display:flex;flex-direction:column;gap:14px}
+  #gate input[type=email],#gate input[type=password],#gate input[type=text]{background:#101218;border:1px solid #2a2f3a;color:var(--fg);border-radius:8px;padding:10px;font:inherit}
+  .auth-switch{display:flex;gap:8px}.auth-switch button{flex:1}
+  .videos{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:16/9}
+  #remote{width:100%;height:100%;object-fit:cover}
+  #local{position:absolute;right:10px;bottom:10px;width:25%;border-radius:8px;border:2px solid #fff3;transform:scaleX(-1)}
+  #status{position:absolute;left:10px;top:10px;background:#000a;padding:4px 10px;border-radius:20px;font-size:13px}
+  .controls{display:flex;gap:8px;margin:12px 0}
+  #log{background:var(--card);border-radius:8px;height:140px;overflow:auto;padding:8px;font-size:14px}
+  #log p{margin:2px 0}.me{color:#a29bfe}.them{color:#ffeaa7}.sys{color:var(--mut)}
+  .chat{display:flex;gap:8px;margin-top:8px}
+  .chat input,#name{flex:1;background:var(--card);border:1px solid #2a2f3a;color:var(--fg);border-radius:8px;padding:10px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>🎲 Roulette</h1>
+
+  <div id="gate">
+    <h2 id="authTitle">Log in</h2>
+    <div class="auth-switch"><button id="loginTab" class="secondary" type="button">Log in</button><button id="signupTab" class="secondary" type="button">Create account</button></div>
+    <input id="email" type="email" placeholder="Email address" autocomplete="email">
+    <input id="password" type="password" placeholder="Password (at least 8 characters)" autocomplete="current-password">
+    <input id="name" type="text" placeholder="Display name (2-30 characters)" maxlength="30" autocomplete="nickname" hidden>
+    <input id="interests" type="text" placeholder="Interests, separated by commas (optional)" hidden>
+    <label><input type="checkbox" id="age"> I am 18 or older and will be respectful to others.</label>
+    <button id="start" disabled>Log in and start</button>
+    <p id="authError" hidden></p>
+  </div>
+
+  <div id="app" hidden>
+    <div class="videos">
+      <video id="remote" autoplay playsinline></video>
+      <video id="local" autoplay playsinline muted></video>
+      <div id="status">Connecting…</div>
+    </div>
+    <div class="controls">
+      <button id="skip">Skip ⏭</button>
+      <button id="stop" class="secondary">Stop</button>
+      <button id="report" class="secondary">Report</button>
+    </div>
+    <div id="log"></div>
+    <div class="chat">
+      <input id="msg" placeholder="Type a message…" maxlength="500" autocomplete="off">
+      <button id="sendBtn">Send</button>
+    </div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const ICE = { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+let ws, pc, stream, matchId = null, chain = Promise.resolve();
+
+const send = o => ws && ws.readyState === 1 && ws.send(JSON.stringify(o));
+const setStatus = t => $("status").textContent = t;
+function addLog(text, cls) {
+  const p = document.createElement("p");
+  p.className = cls; p.textContent = text;
+  $("log").appendChild(p); $("log").scrollTop = 1e9;
+}
+
+$("age").onchange = e => $("start").disabled = !e.target.checked;
+
+let userId = null, signup = false;
+try { userId = Number(localStorage.getItem("roulette_user")) || null; } catch {}
+
+function authMode(create) {
+  signup = create;
+  $("name").hidden = $("interests").hidden = !create;
+  $("authTitle").textContent = create ? "Create your account" : "Log in";
+  $("start").textContent = create ? "Create account and start" : "Log in and start";
+  $("password").autocomplete = create ? "new-password" : "current-password";
+  $("authError").hidden = true;
+}
+$("loginTab").onclick = () => authMode(false);
+$("signupTab").onclick = () => authMode(true);
+
+async function authenticate() {
+  const r = await fetch(signup ? "/users" : "/login", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(signup ? {
+      name: $("name").value.trim(), email: $("email").value.trim(), password: $("password").value,
+      interests: $("interests").value.split(",").map(s => s.trim()).filter(Boolean).slice(0, 5)
+    } : { email: $("email").value.trim(), password: $("password").value })
+  });
+  if (r.ok) {
+    userId = (await r.json()).id;
+    try { localStorage.setItem("roulette_user", userId); } catch {}
+    return true;
+  }
+  const error = await r.json().catch(() => ({}));
+  $("authError").textContent = error.detail || "Check your details and try again.";
+  $("authError").hidden = false;
+  return false;
+}
+
+$("start").onclick = async () => {
+  if (!(await authenticate())) return;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+  } catch {
+    return alert("Camera and microphone access is required.");
+  }
+  $("local").srcObject = stream;
+  $("gate").hidden = true; $("app").hidden = false;
+  connect();
+};
+authMode(false);
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws?user_id=${userId}`);
+  ws.onopen = () => send({ type: "find" });
+  // handle messages one at a time so SDP/ICE stay in order
+  ws.onmessage = e => { const m = JSON.parse(e.data); chain = chain.then(() => handle(m)).catch(console.error); };
+  ws.onclose = () => { closePeer(); setStatus("Disconnected — press Skip to reconnect"); };
+}
+
+function closePeer() {
+  if (pc) { pc.close(); pc = null; }
+  $("remote").srcObject = null;
+  matchId = null;
+}
+
+async function startPeer(initiator) {
+  const p = pc = new RTCPeerConnection(ICE);
+  const mid = matchId;
+  stream.getTracks().forEach(t => p.addTrack(t, stream));
+  p.ontrack = e => { $("remote").srcObject = e.streams[0]; };
+  p.onicecandidate = e => e.candidate && send({ type: "signal", match_id: mid, data: { candidate: e.candidate } });
+  p.onconnectionstatechange = () => {
+    if (p !== pc) return;
+    if (p.connectionState === "connected") setStatus("Connected 🎉");
+    if (p.connectionState === "failed") setStatus("Connection failed — press Skip");
+  };
+  if (initiator) {
+    const offer = await p.createOffer();
+    await p.setLocalDescription(offer);
+    send({ type: "signal", match_id: mid, data: { sdp: p.localDescription } });
+  }
+}
+
+async function handle(m) {
+  if (m.type === "error") {
+    setStatus(m.detail); alert(m.detail);
+    if (m.fatal) { try { localStorage.removeItem("roulette_user"); } catch {} userId = null; }
+    return;
+  }
+  if (m.type === "waiting") {
+    setStatus("Looking for someone…");
+  } else if (m.type === "matched") {
+    closePeer();
+    matchId = m.match_id;
+    $("log").innerHTML = "";
+    addLog("You're now chatting with a stranger. Say hi!", "sys");
+    setStatus("Connecting…");
+    await startPeer(m.initiator);
+  } else if (m.type === "partner_left") {
+    if (m.match_id !== matchId) return;
+    closePeer();
+    addLog("Stranger left.", "sys");
+    setStatus("Looking for someone…");
+    send({ type: "find" });
+  } else if (m.type === "chat") {
+    if (m.match_id === matchId) addLog("Stranger: " + m.data, "them");
+  } else if (m.type === "signal") {
+    if (!pc || m.match_id !== matchId) return;
+    const d = m.data;
+    if (d.sdp) {
+      await pc.setRemoteDescription(d.sdp);
+      if (d.sdp.type === "offer") {
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        send({ type: "signal", match_id: matchId, data: { sdp: pc.localDescription } });
+      }
+    } else if (d.candidate) {
+      try { await pc.addIceCandidate(d.candidate); } catch {}
+    }
+  }
+}
+
+function skip() {
+  closePeer();
+  setStatus("Looking for someone…");
+  if (ws && ws.readyState === 1) send({ type: "find" });
+  else connect();               // reconnects, onopen sends "find"
+}
+
+$("skip").onclick = skip;
+$("stop").onclick = () => { closePeer(); send({ type: "stop" }); setStatus("Stopped — press Skip to start again"); };
+$("report").onclick = () => {
+  if (!matchId) return;
+  const reason = prompt("Why are you reporting this person?");
+  if (reason === null) return;
+  send({ type: "report", reason });
+  addLog("Reported. Skipping…", "sys");
+  skip();
+};
+
+function sendChat() {
+  const text = $("msg").value.trim();
+  if (!text || !matchId) return;
+  send({ type: "chat", match_id: matchId, data: text });
+  addLog("You: " + text, "me");
+  $("msg").value = "";
+}
+$("sendBtn").onclick = sendChat;
+$("msg").onkeydown = e => e.key === "Enter" && sendChat();
+</script>
+</body>
+</html>

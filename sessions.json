@@ -1,0 +1,11 @@
+[
+  {
+    "id": 1,
+    "user_a": 5,
+    "user_b": 4,
+    "started_at": "2026-12-09T13:36:20",
+    "ended_at": "2026-12-09T13:38:37",
+    "status": "ended",
+    "end_reason": "disconnect"
+  }
+]
